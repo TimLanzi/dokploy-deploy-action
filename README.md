@@ -13,7 +13,11 @@ The action collects metadata from the GitHub runner (ref, sha, repo, actor, and 
     "message": "<commit message>"
   },
   "repository": { "full_name": "<owner/repo>" },
-  "pusher": { "name": "<actor>" }
+  "pusher": { "name": "<actor>" },
+  "github_event": "<GITHUB_EVENT_NAME>",
+  "registry_package": {
+    "package_version": { "package_url": "<package URL or empty string>" }
+  }
 }
 ```
 
@@ -25,13 +29,7 @@ The action collects metadata from the GitHub runner (ref, sha, repo, actor, and 
 |----------------|----------|---------|-------------------------------------------------------------------------------------------------------------------------------------|
 | webhook_url    | Yes      | —       | Dokploy webhook URL. Store it as a secret in caller repos.                                                                          |
 | commit_message | No       | ""      | Optional override. If not provided and the repo is checked out, the action attempts `git log -1 --pretty=%B`. Empty string otherwise. |
-| package_url    | Yes      | -       | Package URL for a Docker image. Necessary after a breaking change to Dokploy's webhook usage |
-
-## Outputs
-
-| Name    | Description                                                                                              |
-|---------|----------------------------------------------------------------------------------------------------------|
-| payload | The exact JSON body posted to the webhook (string). Useful for debugging or logging in downstream steps. |
+| package_url    | No       | ""      | Optional Docker image URL included as registry package metadata.                                            |
 
 
 ## Usage
@@ -48,7 +46,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Dokploy Deployment
         uses: your-org/dokploy-deploy-action@v1
         with:
@@ -79,24 +77,11 @@ commit_message: ${{ github.event.pull_request.title }}
 commit_message: "Manual deploy of ${{ github.sha }}"
 ```
 
-### Capture the posted payload (for logs)
-
-```yaml
-- name: Dokploy Deployment
-  id: dokploy
-  uses: TimLanzi/dokploy-deploy-action@v1
-  with:
-    webhook_url: ${{ secrets.DOKPLOY_WEBHOOK_URL }}
-
-- name: Show payload
-  run: echo '${{ steps.dokploy.outputs.payload }}'
-```
-
 ## Requirements & Environment
 
 - **Secrets**: Store the webhook URL as a repository/organization secret (e.g., DOKPLOY_WEBHOOK_URL).
 
-- **Checkout**: If you want the action to auto-detect the commit message, include actions/checkout@v4. Otherwise, pass commit_message.
+- **Checkout**: If you want the action to auto-detect the commit message, include actions/checkout@v7. Otherwise, pass commit_message.
 
 - **jq**: The action checks for jq and attempts to install it on common runners (Ubuntu/macOS) and Alpine containers. If you prefer, you can remove that and install jq in the caller workflow instead.
 
@@ -104,7 +89,7 @@ commit_message: "Manual deploy of ${{ github.sha }}"
 
 `push`: Works out-of-the-box; you can use `${{ github.event.head_commit.message }}` if desired.
 
-`pull_request`: No `head_commit` in payload. Provide commit_message (e.g., PR title).
+`pull_request`: GitHub's pull request event does not provide a head commit message. Pass `commit_message` (e.g., the PR title), or the action will try `git log -1` when the repository is checked out.
 
 `workflow_dispatch` / `schedule` / others: Provide `commit_message`, or the action will try `git log -1` if checkout is present.
 
@@ -119,4 +104,3 @@ commit_message: "Manual deploy of ${{ github.sha }}"
 ```yaml
 - run: sudo apt-get update -y && sudo apt-get install -y jq
 ```
-

@@ -1,0 +1,63 @@
+name: Test action
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  webhook:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Success test
+      - name: Start mock webhook
+        run: |
+          node tests/mock-webhook.mjs &
+          curl --silent --show-error --fail \
+            --retry 9 \
+            --retry-delay 1 \
+            --retry-connrefused \
+            --retry-max-time 10 \
+            http://127.0.0.1:8765 >/dev/null
+
+      - name: Run action without package_url
+        uses: ./
+        with:
+          webhook_url: http://127.0.0.1:8765
+          commit_message: Test deployment
+
+      - name: Verify request
+        run: |
+          jq -e '
+            .head_commit.message == "Test deployment" and
+            .head_commit.id == env.GITHUB_SHA and
+            .repository.full_name == env.GITHUB_REPOSITORY
+          ' /tmp/payload.json
+
+          test "$(cat /tmp/event.txt)" = "$GITHUB_EVENT_NAME"
+
+      # Failure test
+      - name: Start failing mock webhook
+        run: |
+          MOCK_STATUS=500 node tests/mock-webhook.mjs &
+          curl --silent --show-error --fail \
+            --retry 9 \
+            --retry-delay 1 \
+            --retry-connrefused \
+            --retry-max-time 10 \
+            http://127.0.0.1:8765 >/dev/null
+
+      - name: Run action against HTTP 500
+        id: failed-request
+        uses: ./
+        continue-on-error: true
+        with:
+          webhook_url: http://127.0.0.1:8765
+          commit_message: Expected failure
+
+      - name: Verify action failed
+        env:
+          ACTION_OUTCOME: ${{ steps.failed-request.outcome }}
+        run: test "$ACTION_OUTCOME" = "failure"
